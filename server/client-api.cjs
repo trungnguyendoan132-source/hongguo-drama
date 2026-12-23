@@ -5,13 +5,22 @@ const { DOWNLOAD_QUALITY_OPTIONS } = require('../src/native/download-quality');
 const ID = /^(?:\d{1,30}|(?:hema|xifan|reelshort|dramabox|custom)(?::[A-Za-z0-9_\-]+)+)$/;
 const SOURCES = new Set(['hongguo', 'hema', 'xifan', 'reelshort', 'dramabox']);
 const PLATFORMS = [
-  { id: 'hongguo', name: 'Hongguo · 红果' },
-  { id: 'hema', name: 'Hema · 河马短剧' },
-  { id: 'xifan', name: 'Xifan · 西饭短剧' },
-  { id: 'reelshort', name: 'ReelShort' },
-  { id: 'dramabox', name: 'DramaBox' },
+  { id: 'hongguo', name: 'Hongguo', categories: [
+    { id: 'hot-drama', name: 'Thịnh hành' },
+    { id: 'real-drama', name: 'Phim ngắn' },
+    { id: 'comic-drama', name: 'Truyện động' },
+    { id: 'ai-drama', name: 'Phim AI' },
+    { id: 'hot-real-drama', name: 'Top phim ngắn' },
+    { id: 'hot-comic-drama', name: 'Top truyện động' },
+    { id: 'hot-ai-drama', name: 'Top phim AI' },
+    { id: 'new', name: 'Mới nhất' },
+  ] },
+  { id: 'hema', name: 'Hema', categories: [{ id: '', name: 'Đề xuất' }] },
+  { id: 'xifan', name: 'Xifan', categories: [{ id: '', name: 'Đề xuất' }] },
+  { id: 'reelshort', name: 'ReelShort', categories: [{ id: '', name: 'Đề xuất' }] },
+  { id: 'dramabox', name: 'DramaBox', categories: [{ id: '', name: 'Đề xuất' }] },
 ];
-const HONGGUO_CATEGORIES = new Set(['real-drama', 'comic-drama', 'ai-drama', 'hot-drama', 'hot-real-drama', 'hot-comic-drama', 'hot-ai-drama']);
+const HONGGUO_CATEGORIES = new Set(['real-drama', 'comic-drama', 'ai-drama', 'hot-drama', 'hot-real-drama', 'hot-comic-drama', 'hot-ai-drama', 'new']);
 const TOKEN_TTL_MS = 30 * 24 * 3600 * 1000;
 
 function normalizeResults(result, page) {
@@ -48,6 +57,14 @@ async function searchBySource(source, q, page, searchHongguo) {
 
 async function catalogBySource(source, { page, genre, category, forceRefresh }) {
   if (!SOURCES.has(source)) throw fail('不支持的内容来源', 400, 'SOURCE_INVALID');
+  if (source === 'hongguo' && category === 'new') {
+    const listed = await require('../src/native/hongguo-app-new').listNewReleases({ pages: 2, deadline: Date.now() + 25000, useCache: !forceRefresh });
+    const items = (listed?.items || []).map(item => ({
+      series_id: String(item.series_id), series_title: String(item.series_title || ''), cover: String(item.cover || ''),
+      total: Number(item.episode_count ?? item.total ?? 0) || 0,
+    }));
+    return { results: items, page: 1, hasMore: false, genres: [] };
+  }
   let result;
   if (source === 'hongguo') {
     if (category && !HONGGUO_CATEGORIES.has(category)) throw fail('分类无效', 400, 'CATEGORY_INVALID');
