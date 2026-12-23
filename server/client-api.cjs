@@ -30,6 +30,7 @@ function normalizeResults(result, page) {
       series_title: String(item.series_title || ''),
       cover: String(item.cover || ''),
       total: Number(item.episode_count ?? item.total ?? 0) || 0,
+      description: String(item.description || item.intro || '').slice(0, 400),
     })),
     page,
     hasMore: result?.hasMore === true || result?.has_more === true,
@@ -61,7 +62,7 @@ async function catalogBySource(source, { page, genre, category, forceRefresh }) 
     const listed = await require('../src/native/hongguo-app-new').listNewReleases({ pages: 2, deadline: Date.now() + 25000, useCache: !forceRefresh });
     const items = (listed?.items || []).map(item => ({
       series_id: String(item.series_id), series_title: String(item.series_title || ''), cover: String(item.cover || ''),
-      total: Number(item.episode_count ?? item.total ?? 0) || 0,
+      total: Number(item.episode_count ?? item.total ?? 0) || 0, description: String(item.description || '').slice(0, 400),
     }));
     return { results: items, page: 1, hasMore: false, genres: [] };
   }
