@@ -6,7 +6,7 @@ const { Transform } = require('node:stream');
 const axios = require('axios');
 const hongguo = require('../src/native/hongguo');
 const { webMediaRequestOptions } = require('../src/native/web-media-guard');
-const { meetsDownloadQuality } = require('../src/native/download-quality');
+const { meetsDownloadQuality, normalizeDownloadQuality } = require('../src/native/download-quality');
 const { readMergeInfo } = require('../src/native/merge-plan');
 const { runMerge, stopMergeChildren, publishMergedOutput } = require('../src/native/merge-runner');
 const { convertBytevc2 } = require('../src/native/bytevc2');
@@ -118,4 +118,33 @@ async function merge(task, store, signal, update) {
     publishMergedOutput(job.output, output);
   } finally { signal.removeEventListener('abort', abort); fs.rmSync(staging, { recursive: true, force: true }); }
 }
-module.exports = { series, download, merge, verify, mediaGuard, tools };
+async function playInfo(seriesId, vid, quality = 'auto') {
+  const id = numericId(String(seriesId));
+  const vidStr = numericId(String(vid));
+  const q = normalizeDownloadQuality(quality || 'auto');
+  const detail = await series(id);
+  const episode = detail.episodes.find(item => item.vid === vidStr);
+  if (!episode) throw fail('分集不属于该剧', 400, 'EPISODE_NOT_IN_SERIES');
+  const info = await hongguo.fetchPlayUrlSingle(vidStr, id, { quality: q, allowLowerQuality: false });
+  if (!info || !info.url || info.locked || String(info.vid) !== vidStr) {
+    const error = fail(info?.error || '未取得可用片源', 502, info?.code || 'NO_PLAYABLE_SOURCE');
+    if (info?.sources) error.sources = info.sources;
+    throw error;
+  }
+  const key = info.contentKey || (info.spadeA ? hongguo.deriveKey(info.spadeA)?.toString('hex') : null);
+  if (info.spadeA && !key) throw fail('解密信息无效', 502, 'INVALID_KEY');
+  const userAgent = info.userAgent || hongguo.UA || '';
+  const referer = info.referer || hongguo.VIDEO_REFERER || '';
+  return {
+    seriesId: id, seriesTitle: detail.series_title, vid: vidStr,
+    episodeIndex: episode.vid_index, episodeTitle: episode.title || '',
+    quality: info.quality || q, source: info.source || '',
+    url: info.url,
+    headers: { 'User-Agent': userAgent, ...(referer ? { Referer: referer } : {}) },
+    contentKey: key || null, spadeA: info.spadeA || null,
+    codec: info.codec || '', width: Number(info.width) || null, height: Number(info.height) || null,
+    duration: Number(info.duration) || 0, issuedAt: Date.now(),
+  };
+}
+
+module.exports = { series, playInfo, download, merge, verify, mediaGuard, tools };

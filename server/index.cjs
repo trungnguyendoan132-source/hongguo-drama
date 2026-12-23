@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { Storage, fail, safeError, assertFields, numericId } = require('./storage.cjs');
+const { LicenseStore } = require('./licenses.cjs');
+const { createClientApi } = require('./client-api.cjs');
 const defaultMedia = require('./media.cjs');
 const { search: searchHongguo } = require('./search.cjs');
 const { DOWNLOAD_QUALITY_OPTIONS } = require('../src/native/download-quality');
@@ -28,6 +30,8 @@ function createApp({ token, dataRoot, downloadRoot, media = defaultMedia, search
   if (typeof token !== 'string' || token.length < 32 || token.length > 256 || /\s/.test(token)) throw fail('必须配置 32 至 256 字符的 HONGGUO_TOKEN，不得含空白');
   const digest = crypto.createHash('sha256').update(`Bearer ${token}`).digest();
   const store = new Storage(dataRoot, downloadRoot);
+  const licenses = new LicenseStore(dataRoot);
+  const clientApi = createClientApi({ licenses, media, search });
   let active, stopped = false, reading = 0, shuttingDown, nextDownloadAt = 0, downloadTimer;
   const controllerById = new Map();
   const authorized = request => crypto.timingSafeEqual(digest, crypto.createHash('sha256').update(String(request.headers.authorization || '')).digest());
@@ -82,6 +86,10 @@ function createApp({ token, dataRoot, downloadRoot, media = defaultMedia, search
         const files = { '/': ['index.html', 'text/html; charset=utf-8'], '/index.html': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/style.css': ['style.css', 'text/css; charset=utf-8'], '/styles.css': ['styles.css', 'text/css; charset=utf-8'] };
         const file = files[url.pathname]; if (!file || !fs.existsSync(path.join(PUBLIC, file[0]))) throw fail('页面不存在', 404);
         response.setHeader('Content-Type', file[1]); return response.end(request.method === 'HEAD' ? undefined : fs.readFileSync(path.join(PUBLIC, file[0])));
+      }
+      if (url.pathname.startsWith('/api/client/')) {
+        if (stopped) throw fail('服务正在停止或持久化失败，请检查存储后重启', 503);
+        return await clientApi.handle(request, response, url, send, body);
       }
       if (!authorized(request)) throw fail('访问令牌无效', 401);
       if (stopped) throw fail('服务正在停止或持久化失败，请检查存储后重启', 503);

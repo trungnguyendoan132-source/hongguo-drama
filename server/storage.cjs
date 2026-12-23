@@ -181,7 +181,7 @@ class Storage {
       throw error;
     }
     const dir = fs.openSync(this.dataRoot, 'r');
-    try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+    try { try { fs.fsyncSync(dir); } catch (error) { if (!['EPERM', 'EINVAL', 'EISDIR', 'EBADF'].includes(error.code)) throw error; } } finally { fs.closeSync(dir); }
   }
   add(tasks) { if (this.tasks.length + tasks.length > 10000) throw fail('任务已达上限，请备份后维护任务库', 409); this.tasks.push(...tasks); try { this.save(); } catch (error) { this.tasks.splice(-tasks.length); throw error; } }
   update(task, changes) { const old = { ...task }; Object.assign(task, changes, { updatedAt: new Date().toISOString() }); try { this.save(); } catch (error) { Object.assign(task, old); throw error; } }
