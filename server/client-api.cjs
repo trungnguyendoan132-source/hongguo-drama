@@ -153,8 +153,10 @@ function createClientApi({ licenses, media, search }) {
     const seriesMatch = /^\/api\/client\/series\/([^/]+)$/.exec(route);
     if (method === 'GET' && seriesMatch) {
       authenticate(request);
-      if (!ID.test(seriesMatch[1])) throw fail('剧集编号无效', 400);
-      return send(200, { success: true, series: await media.series(seriesMatch[1]) });
+      let seriesId;
+      try { seriesId = decodeURIComponent(seriesMatch[1]); } catch { throw fail('剧集编号无效', 400); }
+      if (!ID.test(seriesId)) throw fail('剧集编号无效', 400);
+      return send(200, { success: true, series: await media.series(seriesId) });
     }
 
     if (method === 'POST' && route === '/api/client/play') {
