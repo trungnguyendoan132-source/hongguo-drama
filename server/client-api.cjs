@@ -2,8 +2,69 @@
 const { fail } = require('./storage.cjs');
 const { DOWNLOAD_QUALITY_OPTIONS } = require('../src/native/download-quality');
 
-const ID = /^\d{1,30}$/;
+const ID = /^(?:\d{1,30}|(?:hema|xifan|reelshort|dramabox|custom)(?::[A-Za-z0-9_\-]+)+)$/;
+const SOURCES = new Set(['hongguo', 'hema', 'xifan', 'reelshort', 'dramabox']);
+const PLATFORMS = [
+  { id: 'hongguo', name: 'Hongguo · 红果' },
+  { id: 'hema', name: 'Hema · 河马短剧' },
+  { id: 'xifan', name: 'Xifan · 西饭短剧' },
+  { id: 'reelshort', name: 'ReelShort' },
+  { id: 'dramabox', name: 'DramaBox' },
+];
+const HONGGUO_CATEGORIES = new Set(['real-drama', 'comic-drama', 'ai-drama', 'hot-drama', 'hot-real-drama', 'hot-comic-drama', 'hot-ai-drama']);
 const TOKEN_TTL_MS = 30 * 24 * 3600 * 1000;
+
+function normalizeResults(result, page) {
+  return {
+    results: (result?.results || []).filter(item => ID.test(String(item?.series_id))).map(item => ({
+      series_id: String(item.series_id),
+      series_title: String(item.series_title || ''),
+      cover: String(item.cover || ''),
+      total: Number(item.episode_count ?? item.total ?? 0) || 0,
+    })),
+    page,
+    hasMore: result?.hasMore === true || result?.has_more === true,
+  };
+}
+
+async function searchBySource(source, q, page, searchHongguo) {
+  const deadline = Date.now() + 20000;
+  if (!source || source === 'hongguo') {
+    const result = await searchHongguo(q, { page, retries: 1, deadline });
+    return normalizeResults(result, page);
+  }
+  if (source.startsWith('custom:')) {
+    const custom = require('../src/native/custom-source');
+    const result = await custom.searchSeries(q, { source, page });
+    if (result?.success === false) throw fail(result.error || '自定义源搜索失败', 502, 'SOURCE_ERROR');
+    return normalizeResults(result, page);
+  }
+  if (!SOURCES.has(source)) throw fail('不支持的内容来源', 400, 'SOURCE_INVALID');
+  const mod = require(`../src/native/${source}`);
+  const result = await mod.search(q, page, { deadline });
+  if (result?.success === false) throw fail(result.error || `${source} 搜索失败`, 502, 'SOURCE_ERROR');
+  return normalizeResults(result, page);
+}
+
+async function catalogBySource(source, { page, genre, category, forceRefresh }) {
+  if (!SOURCES.has(source)) throw fail('不支持的内容来源', 400, 'SOURCE_INVALID');
+  let result;
+  if (source === 'hongguo') {
+    if (category && !HONGGUO_CATEGORIES.has(category)) throw fail('分类无效', 400, 'CATEGORY_INVALID');
+    result = await require('../src/native/hongguo-app-catalog').browseList({
+      category: category || 'real-drama', genre, page, forceRefresh: forceRefresh === true,
+    });
+  } else if (source === 'reelshort') {
+    result = await require('../src/native/reelshort').browseList({ page, genre });
+  } else {
+    result = await require(`../src/native/${source}`).browseList({ genre, page, forceRefresh: forceRefresh === true });
+  }
+  if (result?.success === false) throw fail(result.error || `${source} 目录加载失败`, 502, 'SOURCE_ERROR');
+  const normalized = normalizeResults(result, page);
+  const genres = (result?.genres || []).filter(g => g && typeof g.slug === 'string' && typeof g.label === 'string')
+    .map(g => ({ slug: g.slug, label: g.label }));
+  return { ...normalized, genres };
+}
 
 function createClientApi({ licenses, media, search }) {
   function authenticate(request) {
@@ -42,19 +103,34 @@ function createClientApi({ licenses, media, search }) {
       return send(200, { success: true, license: publicLicense(lic) });
     }
 
+    if (method === 'GET' && route === '/api/client/sources') {
+      authenticate(request);
+      return send(200, { success: true, sources: PLATFORMS });
+    }
+
+    if (method === 'GET' && route === '/api/client/catalog') {
+      authenticate(request);
+      const source = (url.searchParams.get('source') || 'hongguo').trim().toLowerCase();
+      const page = Number(url.searchParams.get('page') || 1);
+      const genre = (url.searchParams.get('genre') || '').trim();
+      const category = (url.searchParams.get('category') || '').trim();
+      const forceRefresh = url.searchParams.get('force') === '1';
+      if (!Number.isInteger(page) || page < 1 || page > 50 || genre.length > 80) throw fail('页码或分类参数无效', 400);
+      const catalog = await catalogBySource(source, { page, genre, category, forceRefresh });
+      return send(200, { success: true, source, ...catalog });
+    }
+
     if (method === 'GET' && route === '/api/client/search') {
       authenticate(request);
       const q = (url.searchParams.get('q') || '').trim();
       const page = Number(url.searchParams.get('page') || 1);
+      const source = (url.searchParams.get('source') || '').trim().toLowerCase();
       if (!q || q.length > 200 || !Number.isInteger(page) || page < 1 || page > 50) throw fail('搜索词或页码无效', 400);
-      const result = await search(q, { page, retries: 1, deadline: Date.now() + 20000 });
-      const results = (result.results || []).filter(item => ID.test(String(item.series_id))).map(item => ({
-        series_id: String(item.series_id),
-        series_title: String(item.series_title || ''),
-        cover: String(item.cover || ''),
-        total: Number(item.episode_count ?? item.total ?? 0) || 0,
-      }));
-      return send(200, { success: true, results, page, hasMore: result.hasMore === true || result.has_more === true });
+      if (source.startsWith('custom:')) {
+        if (!/^custom:[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(source)) throw fail('自定义源编号无效', 400);
+      } else if (source && !SOURCES.has(source)) throw fail('不支持的内容来源', 400, 'SOURCE_INVALID');
+      const result = await searchBySource(source, q, page, search);
+      return send(200, { success: true, ...result });
     }
 
     const seriesMatch = /^\/api\/client\/series\/([^/]+)$/.exec(route);

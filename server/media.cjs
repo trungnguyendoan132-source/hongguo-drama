@@ -42,17 +42,22 @@ function mediaGuard(value) {
   const redirect = guarded.beforeRedirect;
   return { ...guarded, proxy: false, beforeRedirect(options, response, request) { mediaGuard(new URL(response.headers.location, request.url).href); redirect(options, response, request); } };
 }
+const ANY_SERIES_ID = /^(?:\d{1,30}|(?:hema|xifan|reelshort|dramabox|custom)(?::[A-Za-z0-9_\-]+)+)$/;
 async function series(id) {
-  const result = await hongguo.fetchEpisodeList(numericId(id), { deadline: Date.now() + 25000 });
+  const seriesId = String(id);
+  if (!ANY_SERIES_ID.test(seriesId)) throw fail('剧集编号无效', 400);
+  const isHongguo = /^\d{1,30}$/.test(seriesId);
+  const result = await hongguo.fetchEpisodeList(isHongguo ? numericId(seriesId) : seriesId, { deadline: Date.now() + 25000 });
   const seen = new Set();
-  if (String(result.series_id) !== id || !Array.isArray(result.episodes) || !result.episodes.length || result.episodes.length > 1000) throw fail('剧集目录无效', 502);
+  if (String(result.series_id) !== seriesId || !Array.isArray(result.episodes) || !result.episodes.length || result.episodes.length > 1000) throw fail('剧集目录无效', 502);
   const episodes = result.episodes.map((episode, index) => {
-    const vid = numericId(String(episode.vid));
-    if (seen.has(vid) || Number(episode.vid_index) !== index + 1 || episode.series_id && String(episode.series_id) !== id || episode.locked) throw fail('分集身份、编号或权限校验失败', 502);
+    const vid = String(episode.vid);
+    if (!ANY_SERIES_ID.test(vid)) throw fail('分集编号无效', 502);
+    if (seen.has(vid) || episode.series_id && String(episode.series_id) !== seriesId || episode.locked) throw fail('分集身份、编号或权限校验失败', 502);
     seen.add(vid); return { vid, vid_index: index + 1, title: String(episode.title || '') };
   });
   if (Number(result.total) && Number(result.total) !== episodes.length) throw fail('剧集目录不完整', 502);
-  return { series_id: id, series_title: String(result.series_title || '未命名短剧'), cover: String(result.cover || ''), total: episodes.length, episodes };
+  return { series_id: seriesId, series_title: String(result.series_title || '未命名短剧'), cover: String(result.cover || ''), total: episodes.length, episodes };
 }
 async function download(task, store, signal, update) {
   throwIfAborted(signal);
@@ -119,14 +124,15 @@ async function merge(task, store, signal, update) {
   } finally { signal.removeEventListener('abort', abort); fs.rmSync(staging, { recursive: true, force: true }); }
 }
 async function playInfo(seriesId, vid, quality = 'auto') {
-  const id = numericId(String(seriesId));
-  const vidStr = numericId(String(vid));
+  const id = String(seriesId);
+  const vidStr = String(vid);
+  if (!ANY_SERIES_ID.test(id) || !ANY_SERIES_ID.test(vidStr)) throw fail('剧集或分集编号无效', 400);
   const q = normalizeDownloadQuality(quality || 'auto');
   const detail = await series(id);
   const episode = detail.episodes.find(item => item.vid === vidStr);
   if (!episode) throw fail('分集不属于该剧', 400, 'EPISODE_NOT_IN_SERIES');
   const info = await hongguo.fetchPlayUrlSingle(vidStr, id, { quality: q, allowLowerQuality: false });
-  if (!info || !info.url || info.locked || String(info.vid) !== vidStr) {
+  if (!info || !info.url || info.locked || (info.vid != null && String(info.vid) !== vidStr)) {
     const error = fail(info?.error || '未取得可用片源', 502, info?.code || 'NO_PLAYABLE_SOURCE');
     if (info?.sources) error.sources = info.sources;
     throw error;
