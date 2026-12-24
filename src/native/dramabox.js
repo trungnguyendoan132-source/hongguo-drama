@@ -20,14 +20,36 @@ function resolveSeriesId(value) {
   return `dramabox:${id}`;
 }
 async function request(route, params = {}, options = {}) {
-  const remaining = Number(options.deadline) > 0 ? options.deadline - Date.now() : 10000;
+  const remaining = Number(options.deadline) > 0 ? options.deadline - Date.now() : 20000;
   if (remaining <= 0) throw new Error('DramaBox 加载超时，请重试');
-  const timeout = Math.min(10000, remaining), controller = new AbortController();
+  const timeout = Math.min(20000, remaining), controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const response = await axios.get(ORIGIN + route, { params, timeout, signal: controller.signal, maxRedirects: 0,
-      maxContentLength: 8 * 1024 * 1024, responseType: 'text',
-      headers: { 'User-Agent': UA, Referer: ORIGIN + '/', 'Accept-Language': 'en-US,en;q=0.9' } });
+    let url = ORIGIN + route;
+    let query = params;
+    let response;
+    for (let redirects = 0; ; redirects++) {
+      try {
+        response = await axios.get(url, { params: query, timeout, signal: controller.signal, maxRedirects: 0,
+          maxContentLength: 8 * 1024 * 1024, responseType: 'text',
+          headers: { 'User-Agent': UA, Referer: ORIGIN + '/', 'Accept-Language': 'en-US,en;q=0.9' } });
+        break;
+      } catch (error) {
+        const status = error.response?.status;
+        const location = error.response?.headers?.location;
+        if ([301, 302, 303, 307, 308].includes(status) && location && redirects < 3) {
+          let next;
+          try { next = new URL(location, url); } catch (_) { throw new Error('DramaBox 跳转地址无效'); }
+          if (next.protocol !== 'https:' || !['www.dramabox.com', 'www.dramaboxdb.com'].includes(next.hostname)) {
+            throw new Error('DramaBox 跳转地址无效');
+          }
+          url = next.href;
+          query = {};
+          continue;
+        }
+        throw error;
+      }
+    }
     const raw = String(response.data).match(/<script\b(?=[^>]*\bid=["']__NEXT_DATA__["'])[^>]*>([\s\S]*?)<\/script\s*>/i)?.[1];
     let data; try { data = JSON.parse(raw); } catch (_) { throw new Error('DramaBox 官网数据格式已变化，请等待适配'); }
     const props = data?.props?.pageProps;

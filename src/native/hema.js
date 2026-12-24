@@ -25,9 +25,9 @@ function parseId(value, episode = false) {
 }
 
 async function request(apiPath, body, options = {}) {
-  const remaining = Number(options.deadline) > 0 ? options.deadline - Date.now() : 10000;
+  const remaining = Number(options.deadline) > 0 ? options.deadline - Date.now() : 25000;
   if (remaining <= 0) throw new Error('河马加载超时，请重试');
-  const timeout = Math.min(10000, remaining);
+  const timeout = Math.min(25000, remaining);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   const requestOptions = {
@@ -75,7 +75,7 @@ async function browseList(options = {}) {
     }
     let firstHtml;
     if (forceRefresh || !genreCache || genreCache.expires <= Date.now()) {
-      firstHtml = await request('/browse');
+      firstHtml = await request('/browse', null, options);
       const directory = pageData(firstHtml);
       if (!Array.isArray(directory.typeThreeList)) throw new Error('河马没有返回可用题材，请重试');
       const seen = new Set();
@@ -89,7 +89,7 @@ async function browseList(options = {}) {
     }
     if (slug !== '0' && !genreCache.items.some(item => item.slug === slug)) throw new Error('河马题材无效，请重新选择');
     const apiPath = slug === '0' && pg === 1 ? '/browse' : `/browse/${slug}${pg > 1 ? `/${pg}` : ''}`;
-    const html = apiPath === '/browse' && firstHtml ? firstHtml : await request(apiPath);
+    const html = apiPath === '/browse' && firstHtml ? firstHtml : await request(apiPath, null, options);
     const data = pageData(html);
     if (!Array.isArray(data.bookList) || Number(data.page) !== pg || String(data.typeThreeId || '0') !== slug) {
       throw new Error('河马返回的目录与请求不一致，请重试');
@@ -118,9 +118,9 @@ async function search(keyword, page = 1, options = {}) {
   } catch (error) { return { success: false, error: error.message }; }
 }
 
-async function detail(seriesId) {
+async function detail(seriesId, options = {}) {
   const { bookId } = parseId(seriesId);
-  const html = await request(`/drama/${bookId}`);
+  const html = await request(`/drama/${bookId}`, null, options);
   const match = typeof html === 'string' && html.match(/<script\b[^>]*\bid=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
   let result;
   try { result = JSON.parse(match?.[1]).props.pageProps; }
@@ -139,8 +139,8 @@ async function detail(seriesId) {
   return result;
 }
 
-async function fetchEpisodeList(seriesId) {
-  const result = await detail(seriesId);
+async function fetchEpisodeList(seriesId, options = {}) {
+  const result = await detail(seriesId, options);
   const series_title = plainText(result.bookInfoVo.bookName) || '未命名短剧';
   const cover = httpsUrl(result.bookInfoVo.coverWap);
   const episodes = result.chapterList.map((episode, index) => ({

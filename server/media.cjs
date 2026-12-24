@@ -53,8 +53,8 @@ async function series(id) {
   const episodes = result.episodes.map((episode, index) => {
     const vid = String(episode.vid);
     if (!ANY_SERIES_ID.test(vid)) throw fail('分集编号无效', 502);
-    if (seen.has(vid) || episode.series_id && String(episode.series_id) !== seriesId || episode.locked) throw fail('分集身份、编号或权限校验失败', 502);
-    seen.add(vid); return { vid, vid_index: index + 1, title: String(episode.title || '') };
+    if (seen.has(vid) || episode.series_id && String(episode.series_id) !== seriesId) throw fail('分集身份、编号或权限校验失败', 502);
+    seen.add(vid); return { vid, vid_index: index + 1, title: String(episode.title || ''), locked: episode.locked === true };
   });
   if (Number(result.total) && Number(result.total) !== episodes.length) throw fail('剧集目录不完整', 502);
   return { series_id: seriesId, series_title: String(result.series_title || '未命名短剧'), cover: String(result.cover || ''), total: episodes.length, episodes };

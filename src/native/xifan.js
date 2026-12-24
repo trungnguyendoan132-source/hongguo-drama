@@ -25,9 +25,9 @@ function httpsUrl(value) {
 }
 
 async function request(apiPath, params, options = {}) {
-  const remaining = Number(options.deadline) > 0 ? options.deadline - Date.now() : 10000;
+  const remaining = Number(options.deadline) > 0 ? options.deadline - Date.now() : 20000;
   if (remaining <= 0) throw new Error('西饭加载超时，请重试');
-  const timeout = Math.min(10000, remaining);
+  const timeout = Math.min(20000, remaining);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
@@ -84,7 +84,7 @@ async function browseList(options = {}) {
     const selected = genre ? items.find(item => item.slug === genre) : items.find(item => item.label === '都市') || items[0];
     if (!selected) throw new Error('西饭题材无效，请重新选择');
     const result = await request('/xifan/drama/portalPage', { reqType: 'aggregationPage', offset: (pg - 1) * 30,
-      categoryId: selected.categoryId, categoryNames: selected.label, categoryVersion: selected.version });
+      categoryId: selected.categoryId, categoryNames: selected.label, categoryVersion: selected.version }, options);
     return normalizeList(result, pg, items);
   } catch (error) { return { success: false, error: error.message }; }
 }
@@ -98,9 +98,9 @@ async function search(keyword, page = 1, options = {}) {
   } catch (error) { return { success: false, error: error.message }; }
 }
 
-async function detail(seriesId) {
+async function detail(seriesId, options = {}) {
   const { source, duanjuId } = parseId(seriesId);
-  const result = await request('/xifan/drama/getDuanjuInfo', { source, duanjuId });
+  const result = await request('/xifan/drama/getDuanjuInfo', { source, duanjuId }, options);
   if (result.source !== source || String(result.duanjuId) !== duanjuId || !Array.isArray(result.episodeList)) {
     throw new Error('西饭返回的剧集与请求不一致');
   }
@@ -118,8 +118,8 @@ function episodeDisplayTitle(seriesId, seriesTitle, title) {
   return blocked?.has(title) ? '' : title;
 }
 
-async function fetchEpisodeList(seriesId) {
-  const result = await detail(seriesId);
+async function fetchEpisodeList(seriesId, options = {}) {
+  const result = await detail(seriesId, options);
   const series_title = plainText(result.title) || '未命名短剧';
   const cover = httpsUrl(result.coverImageUrl);
   const episodes = result.episodeList.filter(episode => ID.test(String(episode.episodeId || ''))).map(episode => ({

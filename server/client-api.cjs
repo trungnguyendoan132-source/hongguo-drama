@@ -38,7 +38,7 @@ function normalizeResults(result, page) {
 }
 
 async function searchBySource(source, q, page, searchHongguo) {
-  const deadline = Date.now() + 20000;
+  const deadline = Date.now() + 30000;
   if (!source || source === 'hongguo') {
     const result = await searchHongguo(q, { page, retries: 1, deadline });
     return normalizeResults(result, page);
@@ -69,13 +69,16 @@ async function catalogBySource(source, { page, genre, category, forceRefresh }) 
   let result;
   if (source === 'hongguo') {
     if (category && !HONGGUO_CATEGORIES.has(category)) throw fail('分类无效', 400, 'CATEGORY_INVALID');
-    result = await require('../src/native/hongguo-app-catalog').browseList({
-      category: category || 'real-drama', genre, page, forceRefresh: forceRefresh === true,
-    });
+    const catalogMod = require('../src/native/hongguo-app-catalog');
+    const opts = { category: category || 'real-drama', genre, page, forceRefresh: forceRefresh === true };
+    result = await catalogMod.browseList(opts);
+    if (result?.success === false && /超时|timeout/i.test(String(result.error || ''))) {
+      result = await catalogMod.browseList({ ...opts, forceRefresh: true });
+    }
   } else if (source === 'reelshort') {
     result = await require('../src/native/reelshort').browseList({ page, genre });
   } else {
-    result = await require(`../src/native/${source}`).browseList({ genre, page, forceRefresh: forceRefresh === true });
+    result = await require(`../src/native/${source}`).browseList({ genre, page, forceRefresh: forceRefresh === true, deadline: Date.now() + 35000 });
   }
   if (result?.success === false) throw fail(result.error || `${source} 目录加载失败`, 502, 'SOURCE_ERROR');
   const normalized = normalizeResults(result, page);

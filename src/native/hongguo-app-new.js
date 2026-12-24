@@ -5,8 +5,8 @@ const { cleanTitle } = require('./hongguo-app-search');
 const { catalogCover } = require('./hongguo-app-catalog');
 
 const CATEGORY_API = '/reading/distribution/category/landpage/v/';
-const REQUEST_TIMEOUT_MS = 8000;
-const CACHE_TTL_MS = 60 * 1000;
+const REQUEST_TIMEOUT_MS = 15000;
+const CACHE_TTL_MS = 30 * 1000;
 const PAGE_LIMIT = 50;
 // 默认翻两页（真人 + AI 各最多 100 条），降低繁忙日当天新剧落在首屏之外的概率。
 const DEFAULT_PAGES = 2;

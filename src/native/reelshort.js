@@ -28,9 +28,9 @@ function resolveSeriesId(value) {
 }
 
 async function request(route, params = {}, options = {}) {
-  const remaining = Number(options.deadline) > 0 ? options.deadline - Date.now() : 10000;
+  const remaining = Number(options.deadline) > 0 ? options.deadline - Date.now() : 20000;
   if (remaining <= 0) throw new Error('ReelShort 加载超时，请重试');
-  const timeout = Math.min(10000, remaining), controller = new AbortController();
+  const timeout = Math.min(20000, remaining), controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const url = ORIGIN + route;
@@ -81,7 +81,7 @@ async function browseList({ genre = '', page = 1 } = {}) {
   try {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('ReelShort 页码无效');
     if (page > 1) return pageResult([], page);
-    const options = { deadline: Date.now() + 10000 };
+    const options = { deadline: Date.now() + 20000 };
     const data = await request('/', {}, options);
     const shelves = data.fallback?.['/api/ms/hall/webInfo']?.bookShelfList;
     if (!Array.isArray(shelves) || shelves.length > 100) throw new Error('ReelShort 官网片单格式已变化，请等待适配');
